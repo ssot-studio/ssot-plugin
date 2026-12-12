@@ -81,6 +81,7 @@ export interface SourceInfo {
   parseErrors: number;
   bodySupported: boolean;
   generatedFrom: string;
+  revision?: string;
 }
 
 export function listSources(registry: SourceRegistry): {
@@ -98,6 +99,7 @@ export function listSources(registry: SourceRegistry): {
     parseErrors: s.graph.parseErrors.length,
     bodySupported: s.hasBodySupport(),
     generatedFrom: s.graph.generatedFrom,
+    revision: s.revision,
   }));
   if (sources.length === 0) {
     return {

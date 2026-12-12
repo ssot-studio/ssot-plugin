@@ -1,0 +1,21 @@
+{
+  "name": "ssot-studio",
+  "interface": {
+    "displayName": "SSOT Studio"
+  },
+  "plugins": [
+    {
+      "name": "ssot",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "version": "0.8.0"
+    }
+  ]
+}

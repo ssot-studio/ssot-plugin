@@ -10,6 +10,7 @@ import type { SourceConfig } from '../config.js';
 /** 어댑터가 반환하는 로드 결과. 본문은 lazy(필요 시 fetchMarkdown). */
 export interface AdapterLoadResult {
   graph: SsotGraph;
+  revision?: string;
   /**
    * 노드 본문(.md) 원문 fetch. structure 판별·노드 상세에서 lazy 로 호출.
    * 소스가 본문을 제공하지 않으면 undefined.

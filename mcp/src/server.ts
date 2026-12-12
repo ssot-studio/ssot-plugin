@@ -25,7 +25,7 @@ import {
 } from './tools.js';
 
 const SERVER_NAME = 'ssot';
-const SERVER_VERSION = '0.0.0';
+import { version as SERVER_VERSION } from '../package.json';
 
 // 호스트 LLM 에게 주입되는 서버 사용 지침. 제품·도메인 질문을 일반 지식으로 처리하지 않고
 // 이 도구들로 SSOT 를 먼저 조회하도록 유도한다(자동 호출 트리거의 1차 신호).
@@ -204,7 +204,7 @@ function asStringArrayArg(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 }
 
-async function dispatch(
+export async function dispatch(
   registry: SourceRegistry,
   name: string,
   args: Record<string, unknown>,

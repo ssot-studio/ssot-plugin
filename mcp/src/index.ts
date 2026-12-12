@@ -2,7 +2,7 @@
 // @repo/mcp — 로컬 멀티소스 SSOT MCP 서버 진입점.
 //
 // 흐름: loadConfig(ssot-sources.json | SSOT_SOURCES env) → 각 소스를 SourceAdapter 로 로드
-//   (git/local-fs 우선 구현) → 메모리 레지스트리(sqlite 불필요) → stdio MCP 서버로 6개 도구 노출.
+//   (git/local-fs 우선 구현) → 메모리 레지스트리(sqlite 불필요) → stdio MCP 서버로 8개 도구 노출.
 //
 // @repo/core 를 단일 재사용한다: normalize(파서/그래프) · traversal · structure(구조 판별).
 // 다른 워크스페이스 패키지(daemon/cli)에 의존하지 않는다 — 자기 패키지 안에서만 동작.
@@ -19,7 +19,7 @@ export { SourceRegistry, LoadedSource } from './registry.js';
 export type { SourceAdapter, AdapterLoadResult } from './adapters/index.js';
 export { loadSource, getAdapter } from './adapters/index.js';
 export * as tools from './tools.js';
-export { startMcpServer } from './server.js';
+export { dispatch, startMcpServer } from './server.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();

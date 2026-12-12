@@ -29,6 +29,19 @@ description: >-
 
 빈칸은 **에러가 아니라 일급 상태**다(`TBD`/`OPEN`/`confidence: unverified`/대상 부재). 누가 먼저든, 어느 부분부터든 채울 수 있다.
 
+## 실행 환경
+
+`SSOT_SKILL_DIR`은 현재 읽은 SKILL.md가 있는 폴더의 절대 경로로 직접 설정한다. 자동 제공을 가정하지 않는다. 명령은 신뢰하는 프로젝트 루트에서 실행한다. 아래 `/ssot` 예시는 Codex에서는 `ssot:ssot` 스킬에 같은 요청을 전달한다.
+
+Codex에서 프로젝트 루트 또는 그 아래 `.claude/`에 `ssot-sources.json`이나 `ssot-sources.local.json`이 있으면 다음 명령으로 MCP와 같은 조회 도구를 호출한다. `.claude/`가 우선하고 각 디렉터리에서는 로컬 파일이 우선한다.
+
+```sh
+node "$SSOT_SKILL_DIR/scripts/query.mjs" ssot_list_sources
+node "$SSOT_SKILL_DIR/scripts/query.mjs" ssot_search '{"query":"검색어"}'
+```
+
+프로젝트 설정이 없으면 MCP의 `ssot_list_sources`로 먼저 대상을 확인한다. 소스 불일치나 로드 실패 시 다른 제품의 자료로 답하지 않는다. Git 조회를 반복하거나 환경을 전환할 때 같은 버전이 필요하면 `revision`을 확인해 해당 SHA를 `ref`로 고정한다.
+
 ## 라우팅 (입력을 받으면 가장 먼저 — 이 스킬의 핵심)
 
 어떤 입력이든 **답하거나 작업하기 전에 먼저 분류**한다. 명시 호출(`/ssot ...`)이든 평문 질문이든 동일하다. **대부분의 입력은 질의다 — 모호하면 작성으로 단정하지 말고 질의로 본다.**
@@ -39,6 +52,7 @@ description: >-
 |------|------|------|
 | "X 뭐야 / X란 / 누가 쓰나 / 누구를 위한 / X 바꾸면(추가/삭제하면) 영향? / X와 Y 관계? / 어디에 구현? / 어디서 쓰나 / 필수인가 / 꼭 있어야 하나 / 어떻게 동작? / 왜 이런가" + 그 외 사실을 묻는 모든 의문문 | **질의(query)** | 아래 §조회 우선 원칙 → 반드시 MCP/`ask`로 SSOT 조회 후 **근거와 함께** 답 |
 | "노드 추가 / 골격 설치 / 채워 / 보강 / 기획 반영 / 들여와 / 검증해 / 커버리지 / 미러 갱신 / 리프레시 / 코드 최신화 / 생명주기 / 제안으로 / 코드갭" | **작성·보강(author)** | `init`/`add`/`fill`/`verify`/`coverage`/`sync`/`refresh`/`propose`/`ingest`/`sync-lifecycle`/`flag`/`curate` |
+| "뷰어 / 시각화 / 그래프로 보여줘 / 로컬에서 보기 / 웹으로 띄워 / visualize / view" | **뷰어(view)** | `view` — ssot-web 을 로컬 SSOT 에 물려 dev 서버로 띄움(배포 없음) |
 | 위 어느 쪽도 명확치 않음 | **질의로 간주** | 작성으로 단정 금지. 일단 SSOT를 조회해보고, 조회로 답이 안 되면 그때 무엇을 채울지 제안 |
 
 명시 호출(`/ssot:ssot` 또는 `/ssot`)이 **인자 없이** 들어와도 그 자체를 "작성 모드 시작"으로 오해하지 않는다 — 같은 메시지/맥락의 사용자 질문이 있으면 **그 질문을 질의로 처리**하고, 없으면 인자 없는 `/ssot`의 기본 동작(상태 요약 + 다음 행동 제안)만 한다. "무슨 노드를 만들까요?"로 되묻지 않는다.
@@ -104,6 +118,7 @@ description: >-
 /ssot sync [--check]       # mirrored 노드를 source(원본 레포 파일)에서 재생성. --check는 드리프트만 보고(쓰기 없음)
 /ssot refresh              # 코드→SSOT 증분 최신화 — config.ref 스냅샷 기준 변경분만 노드 갱신/신설 (반복 실행용)
 /ssot ask "<질문>"          # 그래프 트래버설로 임의 질문에 답 (confidence·근거 id 동반)
+/ssot view [--port N]      # 로컬 뷰어(ssot-web)를 현재 SSOT에 물려 띄움 (배포 없이 로컬 그래프/트리/표 탐색)
 
 # ── 거버넌스 모드 (변경을 "제안"으로 라우팅 — main 직접 push 금지) ──
 /ssot propose "<변경>"      # 변경을 분류(정합/충돌/근간/범위외)해 PR/이슈/ADR로 라우팅
@@ -115,7 +130,7 @@ description: >-
 
 `<Kind>` ∈ `Platform · Persona · Domain · Concept · Capability · SystemComponent · Integration · Invariant · Decision`
 
-> `init`/`refresh`의 소스 레포 매핑(build config)은 `$CLAUDE_PLUGIN_DATA/ssot-build-config.json`에 둔다 — MCP의 `ssot-sources.json`과 같은 플러그인 데이터 디렉토리, git-untracked·per-machine(머신마다 로컬 경로가 다름).
+> `init`과 `refresh`의 빌드 설정은 조회 설정과 별개다. Codex에서는 Git 추적 밖의 파일을 `SSOT_BUILD_CONFIG_FILE` 또는 `--config`로 지정한다. Claude 기본값은 `$CLAUDE_PLUGIN_DATA/ssot-build-config.json`이다.
 
 ## 모드별 동작
 
@@ -123,8 +138,8 @@ description: >-
 1. `reference/schema/`, `reference/skeleton/`을 대상 프로젝트 `docs/ssot/`로 복사한다.
 2. `docs/ssot/README.md`를 생성한다(= `reference/methodology.md`를 그 프로젝트용으로 안내하는 진입 문서. 방법론 본문은 복사하되 "이 프로젝트의 SSOT" 맥락 한 단락을 머리에 붙인다).
 3. `docs/ssot/{personas,domains,concepts,capabilities,components,integrations,invariants,decisions}/` 빈 디렉토리와 `platform.md`(skeleton 복사) 생성.
-4. `node ~/.claude/skills/ssot/scripts/build-graph.mjs docs/ssot` 로 빈 카탈로그 생성 후, 상태를 요약 보고.
-5. **소스 레포 매핑(HITL 구조화 인테이크)** — 골격만 세우는 데 그치지 않고, 이 SSOT가 *어떤 제품 코드에서 도출/최신화되는지*도 함께 잡는다. build config(`$CLAUDE_PLUGIN_DATA/ssot-build-config.json`)가 없으면 각 소스 레포마다 `id / 로컬 경로(root 기준) / ref(커밋·태그 권장 = 재현 가능 스냅샷, 브랜치 = 추적) / globs`를 **하나씩 묻고 즉시 검증**한다(경로 실존 · git 레포 여부 · `git rev-parse <ref>` resolve). 자유 프롬프트가 아니라 **HITL 구조화 입력**이다 — 매 실행 재현 가능해야 하므로 값을 확정적으로 받는다. 확정되면 `$CLAUDE_PLUGIN_DATA/ssot-build-config.json`에 기록한다(git-untracked — 데이터 레포엔 넣지 않는다). config 스키마·resolve 순서는 `refresh` 절 참조.
+4. `node "$SSOT_SKILL_DIR/scripts/build-graph.mjs" docs/ssot` 로 빈 카탈로그 생성 후, 상태를 요약 보고.
+5. **소스 레포 매핑(HITL 구조화 인테이크)** — 골격만 세우는 데 그치지 않고, 이 SSOT가 *어떤 제품 코드에서 도출/최신화되는지*도 함께 잡는다. build config가 없으면 각 소스 레포마다 `id / 로컬 경로(root 기준) / ref(커밋·태그 권장 = 재현 가능 스냅샷, 브랜치 = 추적) / globs`를 **하나씩 묻고 즉시 검증**한다(경로 실존 · git 레포 여부 · `git rev-parse <ref>` resolve). 자유 프롬프트가 아니라 **HITL 구조화 입력**이다 — 매 실행 재현 가능해야 하므로 값을 확정적으로 받는다. 확정되면 위 빌드 설정 파일에 기록한다(git-untracked — 데이터 레포엔 넣지 않는다). config 스키마·resolve 순서는 `refresh` 절 참조.
    - **왜 ref를 핀하나**: SSOT는 코드↔산출물의 기준점이라 "어떤 커밋의 코드에서 이 as-is가 나왔나"가 추적돼야 재현·검증된다. ref 없이 그때그때 HEAD로 만들면 기준점이 흔들린다.
 
 ### `add <Kind> [주제]`
@@ -139,16 +154,16 @@ description: >-
 
 ### `verify` (결정적 — 스크립트)
 ```
-node ~/.claude/skills/ssot/scripts/build-graph.mjs docs/ssot                 # 카탈로그(_catalog.json) 빌드
-node ~/.claude/skills/ssot/scripts/verify.mjs docs/ssot [cadenceDays] [--root <워크스페이스루트>]   # 검증 → _gaps.md
+node "$SSOT_SKILL_DIR/scripts/build-graph.mjs" docs/ssot                 # 카탈로그(_catalog.json) 빌드
+node "$SSOT_SKILL_DIR/scripts/verify.mjs" docs/ssot [cadenceDays] [--root <워크스페이스루트>]   # 검증 → _gaps.md
 ```
 멀티레포 SSOT(여러 레포를 가로지름)면 `--root`에 레포들의 공통 조상을 준다. 예: SSOT가 `your-frontend/docs/ssot`에 있고 `your-org/*`도 참조하면 `--root ..`(공통 부모). `implementedIn` 경로는 그 root 기준 상대경로로 적는다.
 검사: 스키마 적합성 / 끊긴 엣지(연결 완전성) / 측면 슬롯 누락(측면 완전성) / id 유일성·중복 결정 / `implementedIn` 경로 실존(코드 drift) / `lastVerified` cadence 만료. 결과를 `_gaps.md`에 집계하고 사용자에게 요약 보고.
 
 ### `coverage` / `scaffold` (결정적 — 스크립트)
 ```
-node ~/.claude/skills/ssot/scripts/build-graph.mjs docs/ssot
-node ~/.claude/skills/ssot/scripts/coverage.mjs docs/ssot --surface <tsv> [--scaffold] --root <워크스페이스루트>
+node "$SSOT_SKILL_DIR/scripts/build-graph.mjs" docs/ssot
+node "$SSOT_SKILL_DIR/scripts/coverage.mjs" docs/ssot --surface <tsv> [--scaffold] --root <워크스페이스루트>
 ```
 - **코드→SSOT 검사**: 코드 표면 인벤토리(tsv: `kind⇥id⇥title⇥provenance[⇥authority⇥source]`)와 SSOT를 대조해 **미항목화 갭**을 `_coverage.md`로 리포트. verify(SSOT→코드)와 **양방향**이며, 둘 다 0이어야 code-derivable 완전(§1c).
 - **`--scaffold`**: 갭을 노드로 자동 생성 — authored면 빈 스켈레톤+OPEN, mirrored면 `source` 원본을 본문에 복제한 미러(§1d, §1e). "채울 근간"을 만든다.
@@ -156,8 +171,8 @@ node ~/.claude/skills/ssot/scripts/coverage.mjs docs/ssot --surface <tsv> [--sca
 
 ### `sync` (결정적 — 스크립트)
 ```
-node ~/.claude/skills/ssot/scripts/build-graph.mjs docs/ssot
-node ~/.claude/skills/ssot/scripts/sync.mjs docs/ssot [--root <워크스페이스루트>] [--check] [--id <node-id>]
+node "$SSOT_SKILL_DIR/scripts/build-graph.mjs" docs/ssot
+node "$SSOT_SKILL_DIR/scripts/sync.mjs" docs/ssot [--root <워크스페이스루트>] [--check] [--id <node-id>]
 ```
 - **mirrored 노드 재생성 (source→SSOT 단방향).** `coverage --scaffold`가 *처음* 만든 미러를, 원본(`source`)이 바뀐 뒤 *다시 내려받아 갱신*하는 짝이다. `verify`가 잡는 **mirror-drift**(source가 미러보다 최신)를 해소한다.
 - **무엇을 바꾸나**: 노드의 `<!--SSOT:MIRROR-START--> … END-->` 마커 구간 본문만 source 최신 내용으로 교체하고, `lastVerified`를 오늘로 갱신한다. **frontmatter는 보존** — 사람이 미러에 붙인 제품·컴포넌트 엣지(`impacts`/`relatesTo` 등, §1e "미러 ↔ 제품 노드 엣지")와 마커 밖 메모는 그대로 유지된다. `source`는 원본이므로 **절대 건드리지 않는다**(단방향 보장).
@@ -171,12 +186,12 @@ node ~/.claude/skills/ssot/scripts/sync.mjs docs/ssot [--root <워크스페이�
 
 **config 확인 우선 (HITL — 스크립트 실행 전):**
 refresh는 항상 build config를 먼저 확정한 뒤 돌린다. config는 "어떤 커밋 기준으로 도출하나"(의도)이고, 이 값이 diff의 목표점이다.
-- **config 없음** → 위 `init`과 동일한 구조화 인테이크(소스 레포별 `id / 경로 / ref / globs`, 즉시 검증)로 받아 `$CLAUDE_PLUGIN_DATA/ssot-build-config.json`에 기록한다.
+- **config 없음** → 위 `init`과 동일한 구조화 인테이크(소스 레포별 `id / 경로 / ref / globs`, 즉시 검증)로 받아 위 빌드 설정 파일에 기록한다.
 - **config 있음** → 로드해 **사용자에게 보여주고 확인**받은 뒤 진행한다(무단 사용 금지). "이 스냅샷(`ref`) 기준으로 갈까요, `ref`를 올릴까요?" — 사용자가 `config.ref`를 새 커밋으로 bump하면 그 델타만 최신화한다.
 - diff는 언제나 **`state.syncedRef → config.ref`(핀된 스냅샷)** 이지 임의 HEAD가 아니다.
 
 **CONFIG(의도) / STATE(진행) 분리:**
-- **CONFIG** — `$CLAUDE_PLUGIN_DATA/ssot-build-config.json` (git-untracked · per-machine, HITL이 작성; MCP `ssot-sources.json`과 같은 플러그인 데이터 디렉토리, 로컬 경로가 머신마다 달라 여기 둔다). refresh.mjs는 `--config <path>` → 환경변수 `SSOT_BUILD_CONFIG_FILE` → `$CLAUDE_PLUGIN_DATA/ssot-build-config.json` 순으로 resolve한다.
+- **CONFIG** — 머신별 로컬 경로를 담는다. refresh.mjs는 `--config <path>` → 환경변수 `SSOT_BUILD_CONFIG_FILE` → `$CLAUDE_PLUGIN_DATA/ssot-build-config.json` 순으로 resolve한다.
   ```jsonc
   { "projects": [
     { "id": "air-studio",
@@ -189,10 +204,10 @@ refresh는 항상 build config를 먼저 확정한 뒤 돌린다. config는 "어
 
 **결정적 (스크립트 — 이미 구현됨):**
 ```
-node ~/.claude/skills/ssot/scripts/build-graph.mjs <ssotDir>
-node ~/.claude/skills/ssot/scripts/refresh.mjs <ssotDir> --config <path> --root <워크스페이스루트>   # plan: worklist 산출
+node "$SSOT_SKILL_DIR/scripts/build-graph.mjs" <ssotDir>
+node "$SSOT_SKILL_DIR/scripts/refresh.mjs" <ssotDir> --config <path> --root <워크스페이스루트>   # plan: worklist 산출
 # … 스킬이 노드를 쓴 뒤 …
-node ~/.claude/skills/ssot/scripts/refresh.mjs <ssotDir> --config <path> --advance                    # state ref 전진
+node "$SSOT_SKILL_DIR/scripts/refresh.mjs" <ssotDir> --config <path> --advance                    # state ref 전진
 ```
 - **plan 모드**(기본): 각 소스 레포의 `state.syncedRef → config.ref` git diff로 변경/추가/삭제 파일을 게이트하고, `implementedIn`(file-granular)으로 노드에 매핑해 `_refresh.worklist.json` + `_refresh.md`를 낸다.
 - **`--check`**: hook용 — 쓰지 않고 drift가 있으면 exit 1.
@@ -229,39 +244,25 @@ node ~/.claude/skills/ssot/scripts/refresh.mjs <ssotDir> --config <path> --advan
 #!/bin/sh
 # SSOT 미러가 source(.claude/rules/* 등) 변경을 못 따라왔으면 차단.
 SSOT=docs/ssot
-[ -f "$SSOT/_catalog.json" ] || node ~/.claude/skills/ssot/scripts/build-graph.mjs "$SSOT" >/dev/null
-node ~/.claude/skills/ssot/scripts/build-graph.mjs "$SSOT" >/dev/null
-if ! node ~/.claude/skills/ssot/scripts/sync.mjs "$SSOT" --root . --check; then
-  echo "→ 원본 변경이 SSOT 미러에 반영 안 됨. 'node ~/.claude/skills/ssot/scripts/sync.mjs $SSOT --root .' 실행 후 결과를 함께 커밋하세요." >&2
+: "${SSOT_SKILL_DIR:?SKILL.md가 있는 디렉터리를 지정하세요}"
+node "$SSOT_SKILL_DIR/scripts/build-graph.mjs" "$SSOT" >/dev/null
+if ! node "$SSOT_SKILL_DIR/scripts/sync.mjs" "$SSOT" --root . --check; then
+  echo "원본 변경을 반영하려면 ssot sync 실행 후 결과를 함께 커밋하세요." >&2
   exit 1
 fi
 # coverage 갭(코드에 있으나 SSOT에 항목 없음)은 차단이 아니라 경고만 — 채울 항목을 사람에게 알림.
 # (surface.tsv 추출은 프로젝트별 도구; 없으면 이 블록 생략)
 if [ -f scripts/ssot-surface.sh ]; then
-  sh scripts/ssot-surface.sh > /tmp/ssot-surface.tsv
-  node ~/.claude/skills/ssot/scripts/coverage.mjs "$SSOT" --surface /tmp/ssot-surface.tsv --root . || true
+  mkdir -p .local/tmp || exit 1
+  surface=$(mktemp .local/tmp/ssot-surface.XXXXXX) || exit 1
+  trap 'rm -f "$surface"' EXIT
+  sh scripts/ssot-surface.sh > "$surface"
+  node "$SSOT_SKILL_DIR/scripts/coverage.mjs" "$SSOT" --surface "$surface" --root . || true
   echo "→ coverage 갭은 $SSOT/_coverage.md 참고. 새 코드 표면을 SSOT 항목으로 채우세요(경고만, 커밋은 진행)." >&2
 fi
 ```
 
-**(B) Claude Code PostToolUse hook** — Claude가 `.claude/rules/*`·`CLAUDE.md`를 편집한 직후 미러 드리프트를 알린다. `settings.json`:
-```json
-{
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "f=\"$CLAUDE_TOOL_FILE_PATH\"; case \"$f\" in *.claude/rules/*|*CLAUDE.md) node ~/.claude/skills/ssot/scripts/build-graph.mjs docs/ssot >/dev/null 2>&1; node ~/.claude/skills/ssot/scripts/sync.mjs docs/ssot --root . --check >&2 || echo '[ssot] 룰 원본이 바뀌었습니다 — /ssot sync 로 미러를 갱신하세요.' >&2 ;; esac"
-          }
-        ]
-      }
-    ]
-  }
-}
-```
+**(B) Claude Code PostToolUse hook** — Edit 또는 Write 이후 hook 입력의 `tool_input.file_path`가 `.claude/rules/*` 또는 `CLAUDE.md`에 해당하면 위와 같은 build-graph와 sync --check로 드리프트를 알린다. hook 실행 환경에도 `SSOT_SKILL_DIR`을 지정한다.
 두 hook 모두 **차단이 목적이 아니라 "채울 항목을 사람에게 노출"**하는 게 핵심이다 — 빈칸·드리프트는 에러가 아니라 일급 작업 상태(§ 두 가지 완전성)이므로, sync는 자동 실행하되 coverage 갭은 경고로 흘려 사람이 채우게 한다.
 
 ### `ask "<질문>"`
@@ -279,9 +280,22 @@ fi
 | **EV 게이트** | 답이 why/decision급 빈칸(미답 competency question)에 의존했거나 질문자가 근거/의견을 자발적으로 제시한 경우에만 캡처 제안. **value(슬롯) × P(질문자=owner) > 방해비용**일 때만 — trivial 필드엔 침묵. |
 | **owner 추론은 추측** | 단정 금지. dialog로 확인("이거 당신 결정 같은데 맞아요/아니면 누구?"). 확인 전 내용은 `inferred`. |
 | **oracle 역량** | 질문자가 owner가 아니면 답은 `high` 불가 → `competency-gap`(빈 슬롯 신호)으로만 로깅. |
-| **적재 수단** | `node scripts/flag.mjs --type competency-gap\|rationale-fragment --question <q> --asker <a> --confidence <unverified\|inferred> [--nodes a,b] [--apply]` (또는 MCP `ssot_flag`). **이슈만** 만든다. |
+| **적재 수단** | `node "$SSOT_SKILL_DIR/scripts/flag.mjs" --type competency-gap\|rationale-fragment --question <q> --asker <a> --confidence <unverified\|inferred> [--nodes a,b] [--apply]` (또는 MCP `ssot_flag`). **이슈만** 만든다. |
 
 schema-on-read: 캡처 시점엔 포맷을 강제하지 않는다 — 나중에 `curate`가 dedup·구조화해 `propose`로 승격한다.
+
+### `view` (로컬 뷰어 — 결정적 스크립트)
+
+SSOT 를 **배포 없이 로컬 브라우저**에서 그래프·트리·표로 탐색한다. 형제 레포 `ssot-web`(범용 뷰어, React + Vite + @xyflow)을 현재 프로젝트의 SSOT 에 물려 띄운다. 뷰어는 `_catalog.json` 과 각 노드 `.md` 를 `VITE_SSOT_DATA` 마운트에서 읽으므로, **별도 빌드·배포 없이** 로컬 dev 서버로 즉시 본다(gh-pages 정적 배포의 로컬 등가물).
+
+```
+node "$SSOT_SKILL_DIR/scripts/build-graph.mjs" docs/ssot          # 먼저 카탈로그 최신화
+node "$SSOT_SKILL_DIR/scripts/view.mjs" docs/ssot [--name <slug>] [--port <n>] [--web <ssot-web dir>] [--start | --serve] [--no-install]
+```
+
+- Git과 pnpm이 필요하다. 신뢰하는 뷰어 경로를 `--web`, `SSOT_WEB_DIR`, `~/.ssot-web` 순으로 찾는다. 없으면 복제하고 최초 의존성을 설치한다. `--no-install`은 설치를 생략한다.
+- 기본 동작은 실행 명령 출력이다. `--serve`는 127.0.0.1에서 실행하고 `--start`는 백그라운드로 실행해 종료에 쓸 PID를 반환한다.
+- 뷰어의 public 폴더를 수정하지 않는다. 데이터 경로에는 카탈로그와 수록된 Markdown만 제공한다. 문서를 바꾼 뒤 카탈로그를 갱신하고 새로고침한다.
 
 ## 거버넌스 모드 — 변경을 "제안"으로 라우팅
 
@@ -298,7 +312,7 @@ schema-on-read: 캡처 시점엔 포맷을 강제하지 않는다 — 나중에 
 1. **분석(LLM, 스킬 본문)**: MCP(`ssot_impact`/`ssot_neighbors`/`ssot_search`) 또는 `governance.impactClosure`로 영향 범위와 충돌 대상을 조사한다. 그 결과를 **변경 디스크립터 JSON**으로 구성한다:
    - `signals`: `{ touchesInvariant, contradictsDecision, isArchitectural, affectedDomains[], inFourAxes }` — 분류 입력.
    - `seedIds`: 영향분석 시작 노드(기존 그래프 내 id). `newNodes`: 추가할 planned 노드. `conflictTargets`: 충돌 대상 id.
-2. **분류·라우팅(결정적)**: `node scripts/propose.mjs <ssotDir> --change <json> --root <루트> [--repo <o/n>] [--base <branch>] [--apply]`
+2. **분류·라우팅(결정적)**: `node "$SSOT_SKILL_DIR/scripts/propose.mjs" <ssotDir> --change <json> --root <루트> [--repo <o/n>] [--base <branch>] [--apply]`
    - 분류 규칙(`governance.classifyChange`)과 라우트별 산출물:
 
    | route | 트리거 | 산출물 |
@@ -320,7 +334,7 @@ schema-on-read: 캡처 시점엔 포맷을 강제하지 않는다 — 나중에 
 
 ### `sync-lifecycle`
 
-`node scripts/sync-lifecycle.mjs <ssotDir> --root <루트> [--repo <o/n>] [--base <branch>] [--apply]`
+`node "$SSOT_SKILL_DIR/scripts/sync-lifecycle.mjs" <ssotDir> --root <루트> [--repo <o/n>] [--base <branch>] [--apply]`
 
 - **검출**: `lifecycle: planned`인데 `implementedIn` 경로가 **실존**(코드가 생김)하는 노드 → `active` 전환 후보. `_lifecycle.md`로 리포트.
 - **제안만**: LLM이 임의로 `active`로 바꾸지 않는다. `--apply`는 후보의 frontmatter를 `active`로 바꾸고 **전환 PR**(`ai-proposed`)을 제안할 뿐, 머지는 사람이 한다. `coverage`(코드↔SSOT)와 같은 정신의 반대 방향 검사다.
@@ -340,7 +354,7 @@ schema-on-read: 캡처 시점엔 포맷을 강제하지 않는다 — 나중에 
 
 **캡처 메타 필드**(family=capture): `--question`(원본 조회 질문), `--asker`(추정 owner 후보), `--confidence`(`unverified`|`inferred`), `--nodes`(대상/관련 노드 id, 기존 필드 재사용). owner 검증 전엔 진실이 아니다 — `high` 승격 불가.
 
-- **스킬**: `node scripts/flag.mjs --type <dangling|contradiction|missing|other|competency-gap|rationale-fragment> --title <t> --detail <md> [--nodes a,b] [--question <q>] [--asker <a>] [--confidence <unverified|inferred>] [--repo <o/n>] [--apply]` (또는 `--json <file|->`). 기본은 이슈 본문 + `gh issue create` 커맨드를 **제시**, `--apply`로 실행.
+- **스킬**: `node "$SSOT_SKILL_DIR/scripts/flag.mjs" --type <dangling|contradiction|missing|other|competency-gap|rationale-fragment> --title <t> --detail <md> [--nodes a,b] [--question <q>] [--asker <a>] [--confidence <unverified|inferred>] [--repo <o/n>] [--apply]` (또는 `--json <file|->`). 기본은 이슈 본문 + `gh issue create` 커맨드를 **제시**, `--apply`로 실행.
 - **MCP**: `ssot_flag` 도구(읽기전용)는 **데이터·원격을 일절 건드리지 않고** 이슈 본문 + `ghCommand` 텍스트만 반환한다. 실제 생성은 사람/스킬(`flag.mjs --apply`)이 한다. 본문·라벨·prefix 규약은 `flag.mjs`와 **단일 정의로 100% 일치**(한쪽만 바꾸면 안 됨).
 
 ### `curate`
@@ -353,7 +367,7 @@ schema-on-read: 캡처 시점엔 포맷을 강제하지 않는다 — 나중에 
    - `competency-gap` → 빈 슬롯 scaffold(`- [ ] OPEN`).
    - `rationale-fragment` → `inferred` 내용 초안.
    - 둘 다 **owner 검증 전 `high` 불가** — `confidence: unverified|inferred` 유지.
-4. **위임**: `node scripts/propose.mjs <ssotDir> --change <json> [--root ..] [--repo o/n]`. `propose`에 수렴해 같은 라우팅·안전장치를 탄다 — **별도 쓰기 경로를 만들지 않는다**(단일 수렴).
+4. **위임**: `node "$SSOT_SKILL_DIR/scripts/propose.mjs" <ssotDir> --change <json> [--root ..] [--repo o/n]`. `propose`에 수렴해 같은 라우팅·안전장치를 탄다 — **별도 쓰기 경로를 만들지 않는다**(단일 수렴).
 
 | 가드 | 규칙 |
 |------|------|
