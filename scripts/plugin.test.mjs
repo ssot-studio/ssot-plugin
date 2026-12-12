@@ -79,3 +79,44 @@ test('Git catalog and lazy body stay on one commit across cache refresh', async 
   assert.equal(git('-C', 'cache', 'rev-parse', 'HEAD'), first);
   assert.equal(git('-C', 'cache', 'for-each-ref', 'refs/ssot/'), '');
 });
+
+test('viewer reuses the sibling checkout and respects explicit overrides', t => {
+  const { cwd, docs } = fixture(t);
+  const viewer = join(cwd, 'ssot-plugin/skills/ssot/scripts/view.mjs');
+  mkdirSync(join(viewer, '..'), { recursive: true });
+  writeFileSync(viewer, readFileSync(script('view')));
+  const sibling = join(cwd, 'ssot-web');
+  const home = join(cwd, '.ssot-web');
+  const override = join(cwd, 'override');
+  function prepare(path) {
+    mkdirSync(join(path, 'apps/web'), { recursive: true });
+    writeFileSync(join(path, 'apps/web/package.json'), '{}');
+  }
+  prepare(home);
+  prepare(override);
+  function selected(env = '', ...args) {
+    const output = execFileSync(process.execPath, [viewer, docs, '--no-install', ...args], {
+      cwd: docs, encoding: 'utf8', stdio: 'pipe',
+      env: { ...process.env, HOME: cwd, GIT_CONFIG_GLOBAL: join(cwd, '.gitconfig'), GIT_ALLOW_PROTOCOL: 'file', SSOT_WEB_DIR: env },
+    });
+    return JSON.parse(output).web;
+  }
+  assert.equal(selected(), home);
+  prepare(sibling);
+  assert.throws(() => selected(), /원격 저장소/);
+  run(sibling, 'git', 'init', '-b', 'main');
+  run(sibling, 'git', 'remote', 'add', 'origin', 'git@github.com:ssot-studio/ssot-web.git');
+  assert.equal(selected(), sibling);
+  assert.equal(selected(override), override);
+  assert.equal(selected(override, '--web', home), home);
+
+  // 빈 경로의 최초 설치는 로컬 저장소로 대체해 네트워크 없이 확인한다.
+  const empty = join(cwd, 'empty');
+  mkdirSync(empty);
+  run(sibling, 'git', 'add', 'apps');
+  run(sibling, 'git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'fixture');
+  run(cwd, 'git', 'config', '--file', join(cwd, '.gitconfig'),
+    'url.' + sibling + '.insteadOf', 'https://github.com/ssot-studio/ssot-web.git');
+  assert.equal(selected(empty), empty);
+  assert.equal(run(empty, 'git', 'rev-parse', 'HEAD'), run(sibling, 'git', 'rev-parse', 'HEAD'));
+});

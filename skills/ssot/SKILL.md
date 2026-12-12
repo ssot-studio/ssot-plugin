@@ -293,7 +293,7 @@ node "$SSOT_SKILL_DIR/scripts/build-graph.mjs" docs/ssot          # 먼저 카�
 node "$SSOT_SKILL_DIR/scripts/view.mjs" docs/ssot [--name <slug>] [--port <n>] [--web <ssot-web dir>] [--start | --serve] [--no-install]
 ```
 
-- Git과 pnpm이 필요하다. 신뢰하는 뷰어 경로를 `--web`, `SSOT_WEB_DIR`, `~/.ssot-web` 순으로 찾는다. 없으면 복제하고 최초 의존성을 설치한다. `--no-install`은 설치를 생략한다.
+- Git과 pnpm이 필요하다. 뷰어는 `--web`, `SSOT_WEB_DIR`, 플러그인 저장소 옆의 `ssot-web`, `~/.ssot-web` 순으로 찾는다. 형제 폴더의 원격을 확인할 수 없으면 복제하지 않고 중단한다. 별도 설치한 플러그인은 기존 뷰어의 절대 경로를 지정해 재사용한다. 선택한 경로가 없으면 복제하고 최초 의존성을 설치한다. `--no-install`은 설치를 생략한다.
 - 기본 동작은 실행 명령 출력이다. `--serve`는 127.0.0.1에서 실행하고 `--start`는 백그라운드로 실행해 종료에 쓸 PID를 반환한다.
 - 뷰어의 public 폴더를 수정하지 않는다. 데이터 경로에는 카탈로그와 수록된 Markdown만 제공한다. 문서를 바꾼 뒤 카탈로그를 갱신하고 새로고침한다.
 
