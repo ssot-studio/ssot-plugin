@@ -5,3 +5,5 @@ mcp/node_modules/
 
 # 로컬 리뷰 게이트 산출물 (실행마다 재생성)
 .airpilot/
+
+.local/

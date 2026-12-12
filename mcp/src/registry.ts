@@ -21,6 +21,7 @@ export class LoadedSource {
   readonly label: string;
   readonly type: SourceConfig['type'];
   readonly graph: SsotGraph;
+  readonly revision?: string;
   private adjacency: AdjacencyIndex;
   private readonly fetchMarkdown?: (node: SsotNode) => Promise<string>;
   /** 본문 머지를 이미 수행한 노드 id(중복 IO 방지). */
@@ -31,6 +32,7 @@ export class LoadedSource {
     this.label = config.label ?? config.id;
     this.type = config.type;
     this.graph = result.graph;
+    this.revision = result.revision;
     this.fetchMarkdown = result.fetchMarkdown;
     this.adjacency = buildAdjacencyIndex(result.graph);
   }

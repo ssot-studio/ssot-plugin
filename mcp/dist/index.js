@@ -7940,9 +7940,9 @@ function classify(input, thresholds = DEFAULT_THRESHOLDS) {
 }
 
 // src/adapters/local-fs.ts
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { existsSync as existsSync2 } from "node:fs";
-import { isAbsolute as isAbsolute2, join as join2, resolve as resolve2 } from "node:path";
+import { join as join2, resolve as resolve2, sep } from "node:path";
 async function readCatalog(ssotDir) {
   const path = join2(ssotDir, "_catalog.json");
   if (!existsSync2(path)) {
@@ -7951,22 +7951,16 @@ async function readCatalog(ssotDir) {
   const text = await readFile(path, "utf8");
   return JSON.parse(text);
 }
-function resolveNodeFile(ssotDir, generatedFrom, file) {
-  if (isAbsolute2(file)) return file;
-  if (generatedFrom && isAbsolute2(generatedFrom) && existsSync2(generatedFrom)) {
-    return resolve2(generatedFrom, file);
-  }
-  return resolve2(ssotDir, file);
-}
 async function loadLocalFs(ssotDir) {
-  const abs = resolve2(ssotDir);
+  const abs = await realpath(resolve2(ssotDir));
   if (!existsSync2(abs)) {
     throw new Error(`SSOT \uB514\uB809\uD1A0\uB9AC \uC5C6\uC74C: ${abs}`);
   }
   const raw = await readCatalog(abs);
   const graph = normalize(raw);
   const fetchMarkdown = async (node) => {
-    const path = resolveNodeFile(abs, graph.generatedFrom, node.file);
+    const path = await realpath(resolve2(abs, node.file));
+    if (!path.startsWith(abs + sep)) throw new Error("SSOT \uB514\uB809\uD1A0\uB9AC \uBC16\uC758 \uBB38\uC11C\uC785\uB2C8\uB2E4.");
     if (!existsSync2(path)) {
       throw new Error(`\uB178\uB4DC \uBCF8\uBB38 \uC5C6\uC74C: ${path}`);
     }
@@ -7982,20 +7976,21 @@ var localFsAdapter = {
 };
 
 // src/adapters/git.ts
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync as existsSync3 } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join as join3, resolve as resolve3 } from "node:path";
+import { join as join3, posix, resolve as resolve3 } from "node:path";
 function runGit(args, cwd) {
   return new Promise((res) => {
-    const child = spawn("git", args, { cwd, env: process.env });
+    const child = spawn("git", args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (d) => {
+    child.stdout.setEncoding("utf8").on("data", (d) => {
       stdout += d.toString();
     });
-    child.stderr.on("data", (d) => {
+    child.stderr.setEncoding("utf8").on("data", (d) => {
       stderr += d.toString();
     });
     child.on("close", (code) => res({ code: code ?? 1, stdout, stderr }));
@@ -8008,10 +8003,6 @@ async function git(args, cwd, what) {
     throw new Error(`git ${what} \uC2E4\uD328 (code ${r.code}): ${r.stderr.trim() || r.stdout.trim()}`);
   }
 }
-function defaultCacheDir(id) {
-  return join3(tmpdir(), "ssot-mcp", id);
-}
-var OWNED_MARKER = ".ssot-cache";
 async function cachedOrigin(cacheRoot) {
   const r = await runGit(["remote", "get-url", "origin"], cacheRoot);
   return r.code === 0 ? r.stdout.trim() || null : null;
@@ -8033,59 +8024,44 @@ function normalizeUrl(u) {
 function sameRepo(a, b) {
   return normalizeUrl(a) === normalizeUrl(b);
 }
-async function ensureRepo(config2) {
-  const userChoseDir = Boolean(config2.cacheDir);
-  const cacheRoot = config2.cacheDir ? resolve3(config2.cacheDir) : defaultCacheDir(config2.id);
-  const gitDir = join3(cacheRoot, ".git");
-  const pull = config2.pull !== false;
-  if (existsSync3(gitDir)) {
-    const origin = await cachedOrigin(cacheRoot);
-    if (origin && !sameRepo(origin, config2.url)) {
-      if (userChoseDir && !existsSync3(join3(cacheRoot, OWNED_MARKER))) {
-        throw new Error(
-          `\uC18C\uC2A4 '${config2.id}' \uC758 cacheDir \uC774 \uB2E4\uB978 \uB808\uD3EC\uB97C \uAC00\uB9AC\uD0A4\uB294\uB370, \uC6B0\uB9AC\uAC00 \uB9CC\uB4E0 \uCE90\uC2DC\uB77C\uB294 \uD45C\uC2DD\uC774 \uC5C6\uB2E4 \u2014 \uC9C0\uC6B0\uC9C0 \uC54A\uACE0 \uC911\uB2E8\uD55C\uB2E4.
-  \uACBD\uB85C: ${cacheRoot}
-  \uADF8\uACF3\uC758 origin: ${origin}
-  \uC120\uC5B8\uB41C url: ${config2.url}
-  cacheDir \uC774 \uC2E4\uC791\uC5C5 \uB808\uD3EC\uB97C \uAC00\uB9AC\uD0A4\uACE0 \uC788\uC9C0 \uC54A\uC740\uC9C0 \uBA3C\uC800 \uD655\uC778\uD558\uB77C.
-  \uCE90\uC2DC\uAC00 \uB9DE\uB2E4\uBA74 \uADF8 \uB514\uB809\uD1A0\uB9AC\uB97C \uC9C0\uC6B0\uACE0 \uB2E4\uC2DC \uC2E4\uD589\uD558\uBA74 \uB41C\uB2E4(\uC7AC\uD074\uB860\uB418\uBA70 \uD45C\uC2DD\uC774 \uC0DD\uAE34\uB2E4).`
-        );
-      }
-      console.warn(
-        `[ssot] \uC18C\uC2A4 '${config2.id}' \uC758 \uC6D0\uCC9C\uC774 \uBC14\uB00C\uC5C8\uB2E4 \u2014 \uCE90\uC2DC\uB97C \uBC84\uB9AC\uACE0 \uB2E4\uC2DC \uD074\uB860\uD55C\uB2E4.
-  \uC774\uC804: ${origin}
-  \uD604\uC7AC: ${config2.url}`
-      );
-      await rm(cacheRoot, { recursive: true, force: true });
-    }
+async function snapshot(config2) {
+  const ref = config2.ref || "HEAD";
+  const key = createHash("sha256").update(JSON.stringify([config2.id, config2.url, ref])).digest("hex");
+  const root = join3(config2.cacheDir ? resolve3(config2.cacheDir) : tmpdir(), "ssot-mcp", key);
+  if (!existsSync3(join3(root, ".git"))) {
+    await mkdir(root, { recursive: true });
+    await git(["clone", "--depth", "1", "--no-checkout", "--", config2.url, root], void 0, "clone");
   }
-  if (!existsSync3(gitDir)) {
-    await mkdir(cacheRoot, { recursive: true });
-    const cloneArgs = ["clone", "--depth", "1"];
-    if (config2.ref) cloneArgs.push("--branch", config2.ref);
-    cloneArgs.push(config2.url, cacheRoot);
-    await git(cloneArgs, void 0, `clone ${config2.url}`);
-    await writeFile(join3(cacheRoot, OWNED_MARKER), `${config2.url}
-`);
-    return cacheRoot;
+  const origin = await cachedOrigin(root);
+  if (!origin || !sameRepo(origin, config2.url)) {
+    throw new Error("SSOT \uCE90\uC2DC\uC758 \uC6D0\uACA9 \uC800\uC7A5\uC18C\uAC00 \uC124\uC815\uACFC \uB2E4\uB985\uB2C8\uB2E4. \uBCC4\uB3C4 cacheDir\uC744 \uC9C0\uC815\uD558\uC138\uC694.");
   }
-  if (pull) {
-    if (config2.ref) {
-      await git(["fetch", "--depth", "1", "origin", config2.ref], cacheRoot, "fetch");
-      await git(["checkout", "-f", config2.ref], cacheRoot, `checkout ${config2.ref}`);
-      await git(["reset", "--hard", `origin/${config2.ref}`], cacheRoot, "reset");
-    } else {
-      await git(["pull", "--ff-only"], cacheRoot, "pull");
-    }
+  const target = "refs/ssot/" + key;
+  const cached2 = await runGit(["rev-parse", "--verify", target], root);
+  if (config2.pull !== false || cached2.code !== 0) {
+    if (ref.startsWith("-") || ref.includes(":") || ref.includes("*")) throw new Error("\uC798\uBABB\uB41C SSOT ref");
+    await git(["fetch", "--no-write-fetch-head", "--depth", "1", "--no-tags", "origin", "+" + ref + ":" + target], root, "fetch");
   }
-  return cacheRoot;
+  const head = await runGit(["rev-parse", "--verify", target + "^{commit}"], root);
+  if (head.code !== 0) throw new Error("SSOT \uCEE4\uBC0B\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  return { root, revision: head.stdout.trim() };
 }
 var gitAdapter = {
   type: "git",
   async load(config2) {
-    const repoRoot = await ensureRepo(config2);
-    const ssotDir = join3(repoRoot, config2.ssotPath ?? "docs/ssot");
-    return loadLocalFs(ssotDir);
+    const { root, revision } = await snapshot(config2);
+    const dir = config2.ssotPath ?? "docs/ssot";
+    async function read(file) {
+      for (const part of [dir, file]) {
+        if (posix.isAbsolute(part) || part.split("/").includes("..")) throw new Error("\uC798\uBABB\uB41C SSOT \uBB38\uC11C \uACBD\uB85C");
+      }
+      const path = posix.join(dir, file);
+      const data = await runGit(["cat-file", "blob", revision + ":" + path], root);
+      if (data.code !== 0) throw new Error("SSOT \uBB38\uC11C\uB97C \uC77D\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: " + path);
+      return data.stdout;
+    }
+    const graph = normalize(JSON.parse(await read("_catalog.json")));
+    return { graph, revision, fetchMarkdown: (node) => read(node.file) };
   }
 };
 
@@ -8142,6 +8118,7 @@ var LoadedSource = class {
   label;
   type;
   graph;
+  revision;
   adjacency;
   fetchMarkdown;
   /** 본문 머지를 이미 수행한 노드 id(중복 IO 방지). */
@@ -8151,6 +8128,7 @@ var LoadedSource = class {
     this.label = config2.label ?? config2.id;
     this.type = config2.type;
     this.graph = result.graph;
+    this.revision = result.revision;
     this.fetchMarkdown = result.fetchMarkdown;
     this.adjacency = buildAdjacencyIndex(result.graph);
   }
@@ -9155,10 +9133,10 @@ var ksuid = /^[A-Za-z0-9]{27}$/;
 var nanoid = /^[a-zA-Z0-9_-]{21}$/;
 var duration = /^P(?:(\d+W)|(?!.*W)(?=\d|T\d)(\d+Y)?(\d+M)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+([.,]\d+)?S)?)?)$/;
 var guid = /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
-var uuid = (version2) => {
-  if (!version2)
+var uuid = (version3) => {
+  if (!version3)
     return /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
-  return new RegExp(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-${version2}[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$`);
+  return new RegExp(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-${version3}[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$`);
 };
 var email = /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/;
 var _emoji = `^(\\p{Extended_Pictographic}|\\p{Emoji_Component})+$`;
@@ -16842,7 +16820,8 @@ function listSources(registry2) {
     edgeCount: s.graph.edges.length,
     parseErrors: s.graph.parseErrors.length,
     bodySupported: s.hasBodySupport(),
-    generatedFrom: s.graph.generatedFrom
+    generatedFrom: s.graph.generatedFrom,
+    revision: s.revision
   }));
   if (sources.length === 0) {
     return {
@@ -17162,9 +17141,11 @@ function classifyNeighborhood(src, centerId) {
   return { kind, reason };
 }
 
+// package.json
+var version2 = "0.8.0";
+
 // src/server.ts
 var SERVER_NAME = "ssot";
-var SERVER_VERSION = "0.0.0";
 var SERVER_INSTRUCTIONS = "\uC774 \uC11C\uBC84\uB294 \uB4F1\uB85D\uB41C \uC81C\uD488\uC758 SSOT(\uB2E8\uC77C \uC9C4\uC2E4\uC6D0\uCC9C) \uC870\uD68C\uC6A9\uC774\uB2E4. \uC81C\uD488\xB7\uB3C4\uBA54\uC778\xB7\uC2DC\uC2A4\uD15C\uC5D0 \uAD00\uD55C \uC9C8\uBB38 \u2014 \uAC1C\uB150\uC774 \uBB34\uC5C7\uC778\uC9C0('X \uAC00 \uBB50\uC57C'), \uC5B4\uB514\uC5D0 \uC788\uB294\uC9C0('X \uAE30\uB2A5 \uC5B4\uB514'), \uBB34\uC5C7\uC774 \uD544\uC694\uD55C\uC9C0('X \uB9CC\uB4E4 \uB54C Y \uD544\uC218\uC778\uAC00'), \uBB34\uC5C7\uACFC \uC5F0\uACB0\uB418\uB294\uC9C0, \uBB34\uC5C7\uC744 \uBC14\uAFB8\uBA74 \uC5B4\uB514\uAE4C\uC9C0 \uC601\uD5A5\uC774 \uAC00\uB294\uC9C0 \u2014 \uC5D0\uB294 \uC77C\uBC18 \uC9C0\uC2DD\uC774\uB098 \uCD94\uCE21\uC73C\uB85C \uB2F5\uD558\uC9C0 \uB9D0\uACE0, \uBA3C\uC800 ssot_search \uB85C \uB178\uB4DC\uB97C \uCC3E\uC544 ssot_get_node / ssot_neighbors / ssot_impact \uB85C \uC0AC\uC2E4 \uADFC\uAC70\uB97C \uD655\uC815\uD55C \uB4A4 \uB2F5\uD558\uB77C. \uC9C8\uBB38 \uC18D \uBA85\uC0AC(\uC5D0\uC774\uC804\uD2B8\xB7\uD504\uB85C\uC81D\uD2B8\xB7\uBAA8\uB378\xB7\uAD8C\uD55C\xB7RAG \uB4F1)\uB294 \uC77C\uBC18 IT \uC6A9\uC5B4\uAC00 \uC544\uB2C8\uB77C \uC774 \uC81C\uD488\uC758 \uB3C4\uBA54\uC778 \uAC1C\uB150\uC77C \uC218 \uC788\uC73C\uBBC0\uB85C \uADF8\uB807\uAC8C \uD574\uC11D\uD55C\uB2E4. \uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC73C\uBA74 ssot_gaps \uB85C SSOT \uC5D0 \uC2E4\uC81C\uB85C \uC5C6\uB294\uC9C0(\uBBF8\uC815/\uBBF8\uAC80\uC99D\uC778\uC9C0) \uD655\uC778\uD55C\uB2E4. ssot_search/ssot_gaps \uB85C SSOT \uC5D0 \uD574\uB2F9 \uC815\uBCF4\uAC00 \uC5C6\uC74C\uC774 \uD655\uC778\uB418\uBA74, \uCF54\uB4DC \uB808\uD3EC\uB97C grep\xB7\uCD94\uC801\uD574 \uC989\uC11D\uC73C\uB85C \uB2F5\uC744 \uB9CC\uB4E4\uC9C0 \uB9D0\uB77C \u2014 \uCF54\uB4DC \uC6B0\uD68C\uB294 SSOT \uB97C \uCC44\uC6B8 \uB3D9\uAE30\uB97C \uC5C6\uC560\uACE0(\uBE48\uCE78 \uC601\uAD6C\uD654), \uC815\uB9AC\uB41C \uC9C4\uC2E4\uC774\uB77C\uB294 SSOT \uC874\uC7AC \uC774\uC720\uB97C \uBB34\uB108\uB728\uB9AC\uBA70, \uCF54\uB4DC\uC5D0\uB294 as-is \uB9CC \uC788\uACE0 why\xB7\uC81C\uC57D\uC774 \uC5C6\uC5B4 \uB2F5\uD558\uB294 LLM \uB9C8\uB2E4 \uD574\uC11D\uC774 \uAC08\uB9B0\uB2E4. \uC774 \uACBD\uC6B0 'SSOT \uC5D0 \uC544\uC9C1 \uC5C6\uC74C(\uBBF8\uC815/\uBBF8\uAC80\uC99D)' \uC774\uB77C\uACE0 \uB2F5\uD558\uACE0 ssot_flag \uB85C \uB4F1\uB85D(\uCC44\uC6B0\uAE30)\uC744 \uC81C\uC548\uD558\uB77C. \uC0AC\uC6A9\uC790\uAC00 \uBA85\uC2DC\uC801\uC73C\uB85C \uCF54\uB4DC\xB7\uAD6C\uD604 \uC124\uBA85\uC744 \uC694\uCCAD\uD55C \uACBD\uC6B0\uC5D0\uB9CC \uCF54\uB4DC\uB97C \uBCF8\uB2E4. \uB2F5\uBCC0 \uB3C5\uC790\uB294 \uAC1C\uBC1C\uC790\uAC00 \uC544\uB2C8\uB77C \uAE30\uD68D\xB7\uC758\uC0AC\uACB0\uC815\uAD8C\uC790\uB2E4 \u2014 \uB178\uB4DC id\xB7\uC5E3\uC9C0 \uD0C0\uC785\xB7\uD14C\uC774\uBE14\uBA85 \uAC19\uC740 \uB0B4\uBD80 \uBA54\uCEE4\uB2C8\uC998 \uC6A9\uC5B4\uB97C \uC804\uBA74\uC5D0 \uB0B4\uC138\uC6B0\uC9C0 \uB9D0\uACE0, \uACB0\uB860\uC744 \uC77C\uC0C1\uC5B4\uB85C \uBA3C\uC800 \uC81C\uC2DC\uD55C \uB4A4 \uADFC\uAC70\uB294 \uAC04\uACB0\uD788 \uB367\uBD99\uC5EC\uB77C. confidence \uB294 \uADF8\uB300\uB85C \uB178\uCD9C\uD558\uC9C0 \uB9D0\uACE0 \uD655\uC778\uB428/\uCD94\uC815/\uBBF8\uC815 \uC73C\uB85C \uBC88\uC5ED\uD574 \uC804\uB2EC\uD55C\uB2E4.";
 var SOURCE_PROP = {
   type: "string",
@@ -17362,7 +17343,7 @@ async function dispatch(registry2, name, args) {
 }
 async function startMcpServer(registry2) {
   const server = new Server(
-    { name: SERVER_NAME, version: SERVER_VERSION },
+    { name: SERVER_NAME, version: version2 },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS }
   );
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
@@ -17427,6 +17408,7 @@ if (isMainModule()) {
 export {
   LoadedSource,
   SourceRegistry,
+  dispatch,
   getAdapter,
   loadConfig,
   loadSource,

@@ -34,7 +34,7 @@ Jira/Confluence)를 설정으로 등록하고, stdio MCP 도구 8종으로 노�
 {
   "sources": [
     {
-      // 원격 SSOT — git 레포를 clone/pull 한 뒤 레포 안의 ssotPath 를 로드
+      // 원격 SSOT — git 레포를 복제하고 지정 커밋의 ssotPath 를 로드
       "id": "my-project",
       "label": "My Product SSOT",
       "type": "git",
@@ -42,7 +42,7 @@ Jira/Confluence)를 설정으로 등록하고, stdio MCP 도구 8종으로 노�
       "ref": "main",            // 브랜치/태그/커밋 (옵션, 기본 레포 기본 브랜치)
       "ssotPath": "ssot",         // 레포 루트 기준 SSOT 디렉토리 (옵션, 기본 "docs/ssot")
       "pull": true              // load 마다 갱신 (옵션, 기본 true)
-      // "cacheDir": "/tmp/my-cache"  // 클론 캐시 (옵션, 기본 OS tmp/ssot-mcp/<id>)
+      // "cacheDir": "/tmp/my-cache"  // 클론 캐시 (옵션, 기본 OS tmp/ssot-mcp/<id·url·ref 해시>)
     },
     {
       // 로컬 SSOT — 이미 존재하는 docs/ssot 디렉토리를 직접 로드
@@ -69,6 +69,8 @@ env 인라인으로 같은 설정을 줄 수도 있다:
 ```bash
 export SSOT_SOURCES='{"sources":[{"id":"local","type":"local-fs","dir":"./docs/ssot"}]}'
 ```
+
+Git 소스는 `cacheDir`(기본 OS 임시 디렉터리) 아래 `ssot-mcp/<id·url·ref 해시>`에 전용 복제본을 만든다. 기존 복제본을 직접 재사용하던 설정도 최초 연결 시 다시 복제한다. `ssot_list_sources`의 `revision`이 카탈로그와 본문 조회에 사용되는 커밋이다.
 
 ### 소스 타입별 필드
 
@@ -118,7 +120,7 @@ config.ts        ssot-sources.json | SSOT_SOURCES → SourceConfig[] (검증)
 adapters/
   types.ts       SourceAdapter 인터페이스: load(config) → SsotGraph (+ lazy body)
   local-fs.ts    _catalog.json 읽기 → core.normalize → SsotGraph        [구현]
-  git.ts         clone/pull → local-fs 위임                            [구현]
+  git.ts         clone/fetch → 커밋별 git cat-file                            [구현]
   stubs.ts       rest / web / jira / confluence                       [인터페이스 + stub]
 registry.ts      LoadedSource(graph + 인접 인덱스 + lazy body 캐시) 메모리 보관
 tools.ts         7개 도구 순수 로직 (core 의 traversal/structure 재사용; ssot_flag 는 읽기전용 이슈 본문 구성)

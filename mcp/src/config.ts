@@ -45,9 +45,9 @@ export interface GitSourceConfig extends SourceBase {
   ref?: string;
   /** 레포 루트 기준 SSOT 디렉토리 상대경로(기본 'docs/ssot'). */
   ssotPath?: string;
-  /** 클론 캐시 위치(기본 OS tmp 하위 ssot-mcp/<id>). */
+  /** 클론 캐시 위치(기본 OS tmp 하위 ssot-mcp/<id·url·ref 해시>). */
   cacheDir?: string;
-  /** load 시 git pull 로 갱신할지(기본 true). */
+  /** load 시 git fetch 로 갱신할지(기본 true). */
   pull?: boolean;
 }
 
