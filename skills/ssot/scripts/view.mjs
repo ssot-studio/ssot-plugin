@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ssot-web의 개발 서버에 읽기 전용 경로를 추가한다. public/ 디렉터리는 변경하지 않는다.
-import { existsSync, mkdirSync, realpathSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, realpathSync, readFileSync } from 'node:fs'
 import { spawnSync, fork } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -39,13 +39,19 @@ if (!/^[a-z0-9-]+$/i.test(name)) die('이름은 영문, 숫자, 하이픈만 허
 // 3) ssot-web 레포 위치확인 / clone
 if (!has('git')) die('git 이 필요합니다.')
 if (!has('pnpm')) die('pnpm 이 필요합니다 (ssot-web 은 pnpm workspace).')
-let web = args.web || process.env.SSOT_WEB_DIR || join(homedir(), '.ssot-web')
-web = resolve(web)
-if (!existsSync(join(web, 'apps', 'web', 'package.json'))) {
-  if (existsSync(web) && existsSync(join(web, '.git'))) {
-    console.error(`[ssot:view] ${web} 가 ssot-web 이 아닙니다. --web 로 올바른 경로를 주거나 비워두세요.`)
-    process.exit(1)
+const script = fileURLToPath(import.meta.url)
+const sibling = resolve(dirname(script), '../../../../ssot-web')
+const configured = args.web || process.env.SSOT_WEB_DIR
+const web = resolve(configured || (existsSync(sibling) ? sibling : join(homedir(), '.ssot-web')))
+if (!configured && web === sibling) {
+  // 임의의 동명 디렉터리에서 의존성을 설치하거나 개발 서버를 실행하지 않는다.
+  const origin = spawnSync('git', ['-C', web, 'config', '--local', '--get', 'remote.origin.url'], { encoding: 'utf8' })
+  if (!existsSync(join(web, '.git')) || ![WEB_REPO, WEB_REPO.slice(0, -4), 'git@github.com:ssot-studio/ssot-web.git'].includes(origin.stdout?.trim())) {
+    die('형제 ssot-web의 원격 저장소를 확인할 수 없습니다. 신뢰하는 경로를 --web으로 지정하세요.')
   }
+}
+if (!existsSync(join(web, 'apps', 'web', 'package.json'))) {
+  if (existsSync(web) && readdirSync(web).length > 0) die('뷰어 구성이 불완전합니다. --web으로 ssot-web 경로를 지정하세요.')
   console.error(`[ssot:view] ssot-web 뷰어를 clone 합니다 → ${web}`)
   mkdirSync(dirname(web), { recursive: true })
   run('git', ['clone', '--depth', '1', WEB_REPO, web])
@@ -58,7 +64,6 @@ if (!args['no-install'] && !existsSync(join(web, 'node_modules'))) {
 }
 
 const app = join(web, 'apps', 'web')
-const script = fileURLToPath(import.meta.url)
 const argv = [ssotDir, '--web', web, '--name', name, '--port', String(port), '--serve', '--no-install']
 const quote = s => "'" + s.replaceAll("'", "'\\''") + "'"
 const devCmd = ['node', script, ...argv].map(quote).join(' ')
